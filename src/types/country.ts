@@ -40,3 +40,26 @@ export type RegionFilter =
   | 'Asia'
   | 'Europe'
   | 'Oceania';
+
+export interface Admin1RegionProperties {
+  id: string;
+  name: string;
+  localName?: string;
+  type: string;
+  group?: string;
+  code?: string;
+  wikidataId?: string;
+  wikipedia?: string;
+  lat?: number;
+  lng?: number;
+}
+
+export interface RegionInsight {
+  description: string | null;
+  summary: string | null;
+  capital: string | null;
+  population: number | null;
+  areaKm2: number | null;
+  wikipediaUrl: string | null;
+  didYouKnow: string | null;
+}

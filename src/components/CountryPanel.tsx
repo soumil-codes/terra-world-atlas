@@ -1,10 +1,12 @@
 import React, { useEffect, useState } from 'react';
 import {
+  ArrowRight,
   Clock,
   Coins,
   Compass,
   Globe,
   Languages,
+  Layers,
   LocateFixed,
   MapPin,
   Maximize2,
@@ -21,21 +23,26 @@ import {
   formatDensity,
   getLocalTimeInfo,
 } from '../utils/countryUtils';
+import { getAdmin1RegionCount } from '../utils/regionFacts';
 
 interface CountryPanelProps {
   country: CountryData;
+  advancedMode: boolean;
   onClose: () => void;
   onRecenter: () => void;
   onSelectCountry: (country: CountryData) => void;
+  onEnterDetailMode: () => void;
 }
 
 const summaryCache = new Map<string, string | null>();
 
 export const CountryPanel: React.FC<CountryPanelProps> = ({
   country,
+  advancedMode,
   onClose,
   onRecenter,
   onSelectCountry,
+  onEnterDetailMode,
 }) => {
   const [summary, setSummary] = useState<string | null>(() =>
     summaryCache.get(country.cca3) ?? null
@@ -84,6 +91,7 @@ export const CountryPanel: React.FC<CountryPanelProps> = ({
   const localTime = getLocalTimeInfo(country.timezones);
   const density = formatDensity(country.population, country.area);
   const primaryCurrency = country.currencies[0];
+  const regionCount = getAdmin1RegionCount(country.cca3);
   const neighbors = country.borders
     .map((code) => COUNTRIES_BY_CCA3.get(code))
     .filter((c): c is CountryData => Boolean(c));
@@ -269,6 +277,27 @@ export const CountryPanel: React.FC<CountryPanelProps> = ({
           </p>
         )}
       </div>
+
+      {advancedMode && regionCount > 0 && (
+        <button
+          type="button"
+          className="explore-regions-cta"
+          onClick={onEnterDetailMode}
+        >
+          <div className="explore-cta-left">
+            <Layers size={15} />
+            <div>
+              <span className="explore-cta-title">
+                Explore {regionCount} internal {regionCount === 1 ? 'region' : 'regions'}
+              </span>
+              <span className="explore-cta-sub">
+                Or double-tap {country.name} on the map
+              </span>
+            </div>
+          </div>
+          <ArrowRight size={15} className="explore-cta-arrow" />
+        </button>
+      )}
 
       <div className="panel-footer">
         <span className="footer-coord">

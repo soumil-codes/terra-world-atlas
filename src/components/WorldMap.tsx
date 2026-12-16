@@ -8,7 +8,9 @@ import { resolveFeatureCountry } from '../utils/countryUtils';
 
 interface WorldMapProps {
   selectedCountry: CountryData | null;
+  advancedMode: boolean;
   onSelectCountry: (country: CountryData) => void;
+  onEnterDetailMode: (country: CountryData) => void;
   focusRequest: number;
   resetRequest: number;
   zoomCommand: { type: 'in' | 'out'; seq: number } | null;
@@ -38,7 +40,9 @@ const ANT_MERIDIAN_ZOOM_OVERRIDES: Record<string, number> = {
 
 export const WorldMap: React.FC<WorldMapProps> = ({
   selectedCountry,
+  advancedMode,
   onSelectCountry,
+  onEnterDetailMode,
   focusRequest,
   resetRequest,
   zoomCommand,
@@ -47,6 +51,7 @@ export const WorldMap: React.FC<WorldMapProps> = ({
   const svgRef = useRef<SVGSVGElement>(null);
   const zoomLayerRef = useRef<SVGGElement>(null);
   const zoomBehaviorRef = useRef<d3.ZoomBehavior<SVGSVGElement, unknown> | null>(null);
+  const lastTapRef = useRef<{ cca3: string; time: number; wasFocused: boolean } | null>(null);
 
   const [size, setSize] = useState({ width: 1280, height: 760 });
   const [zoomScale, setZoomScale] = useState(1);
@@ -274,6 +279,9 @@ export const WorldMap: React.FC<WorldMapProps> = ({
         viewBox={`0 0 ${size.width} ${size.height}`}
         role="img"
         aria-label="Interactive world map"
+        onMouseDown={(e) => {
+          if (e.detail > 1) e.preventDefault();
+        }}
       >
         <defs>
           <filter id="selected-glow" x="-25%" y="-25%" width="150%" height="150%">
@@ -330,8 +338,44 @@ export const WorldMap: React.FC<WorldMapProps> = ({
                     setTooltip(null);
                   }}
                   onClick={() => {
-                    if (item.country) {
-                      onSelectCountry(item.country);
+                    const clicked = item.country;
+                    if (!clicked) return;
+
+                    const now = performance.now();
+                    const prev = lastTapRef.current;
+                    const isAlreadyFocused = selectedCountry?.cca3 === clicked.cca3;
+                    const isDoubleTapOnFocused =
+                      advancedMode &&
+                      isAlreadyFocused &&
+                      prev !== null &&
+                      prev.cca3 === clicked.cca3 &&
+                      prev.wasFocused &&
+                      now - prev.time <= 420;
+
+                    if (isDoubleTapOnFocused) {
+                      lastTapRef.current = null;
+                      onEnterDetailMode(clicked);
+                      return;
+                    }
+
+                    // Ignore second click of a rapid double-click started on an unfocused country
+                    // so the mid-flight zoom animation never shifts selection onto a neighbor
+                    if (
+                      prev !== null &&
+                      !prev.wasFocused &&
+                      now - prev.time <= 350
+                    ) {
+                      return;
+                    }
+
+                    lastTapRef.current = {
+                      cca3: clicked.cca3,
+                      time: now,
+                      wasFocused: isAlreadyFocused,
+                    };
+
+                    if (!isAlreadyFocused) {
+                      onSelectCountry(clicked);
                     }
                   }}
                 />

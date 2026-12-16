@@ -10,8 +10,10 @@ A clean, responsive interactive world map and country explorer built with **Reac
 - **Instant Country Search**: Autocomplete across country names, native/official names, capitals, ISO codes (`cca2`/`cca3`), and common aliases (`USA`, `UK`, `UAE`, etc.), with keyboard navigation (`/`, `↑`, `↓`, `Enter`, `Esc`).
 - **Region Filtering & Discovery**: Filter search results by continent/region (`Africa`, `Americas`, `Asia`, `Europe`, `Oceania`) or jump to a random country with the **Discover** button.
 - **Rich Country Info Card**: Displays SVG flags (`flag-icons`), region/subregion, live local time with UTC offset, optional concise Wikipedia overview, capital, population (World Bank 2025 snapshot), area and population density, currency, languages, dialing code, TLD, coordinates, and clickable bordering country pills.
+- **Advanced Mode — Country Internal Maps (Double-Tap Drill-Down)**: When a country is already in focus, double-tap it on the map (or click **Explore internal regions**) to zoom into a dedicated internal map of its states, provinces, prefectures, or departments (239 countries/territories via Natural Earth Admin-1 TopoJSON).
+- **Per-Region Facts & Highlights**: Click any part inside a country to view curated **Interesting Fact** highlights, live Wikidata regional stats (capital/seat, population, area & density), and Wikipedia overviews.
 - **Light & Dark Themes**: Toggle between warm editorial light mode and deep slate dark mode, persisted in `localStorage`.
-- **Shareable URL State**: Selected countries sync cleanly via query parameter (e.g. `?c=JPN`).
+- **Shareable URL State**: Selected countries and detail view sync cleanly via query parameters (e.g. `?c=JPN&view=detail`).
 
 ## Tech Stack
 
@@ -39,16 +41,25 @@ npm run preview
 
 ```text
 ├── .github/workflows/deploy.yml   # GitHub Pages CI/CD workflow
-├── public/favicon.svg             # App icon
+├── public/
+│   ├── favicon.svg                # App icon
+│   └── maps/admin1/*.topo.json    # Per-country Admin-1 subdivision TopoJSON maps
 ├── src/
 │   ├── components/
+│   │   ├── CountryDetailMap.tsx   # Tailored per-country internal regional map
 │   │   ├── CountryPanel.tsx       # Country details drawer / mobile sheet
+│   │   ├── RegionPanel.tsx        # Region directory & per-region facts drawer
 │   │   ├── SearchBar.tsx          # Search input, region tabs, keyboard nav
-│   │   └── WorldMap.tsx           # D3 SVG map, zoom/pan, fly-to & highlights
-│   ├── data/countries.json        # Bundled dataset for 250 countries/territories
+│   │   └── WorldMap.tsx           # D3 SVG map, zoom/pan, fly-to & double-tap
+│   ├── data/
+│   │   ├── admin1Index.json       # Country Admin-1 subdivision counts
+│   │   ├── countries.json         # Bundled dataset for 250 countries/territories
+│   │   └── curatedRegionFacts.json# Curated regional highlights
 │   ├── styles/atlas.css           # Light & dark themes and layout styles
 │   ├── types/country.ts           # TypeScript interfaces
-│   ├── utils/countryUtils.ts      # Search ranking, formatting & timezone helpers
+│   ├── utils/
+│   │   ├── countryUtils.ts        # Search ranking, formatting & timezone helpers
+│   │   └── regionFacts.ts         # Admin-1 loader + Wikidata/Wikipedia insights
 │   ├── App.tsx
 │   └── main.tsx
 ├── index.html
