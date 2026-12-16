@@ -1,15 +1,25 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import * as d3 from 'd3';
 import { feature } from 'topojson-client';
-import type { Topology, GeometryCollection } from 'topojson-specification';
+import type { GeometryCollection, Topology } from 'topojson-specification';
 import worldAtlas from 'world-atlas/countries-50m.json';
-import type { CountryData } from '../types/country';
+import type { AppSection, CountryData } from '../types/country';
 import { resolveFeatureCountry } from '../utils/countryUtils';
+import { getCompareColor } from '../utils/geoMath';
 
 interface WorldMapProps {
+  activeSection: AppSection;
   selectedCountry: CountryData | null;
+  comparedCountries: CountryData[];
+  challengeHighlights: {
+    correctCca3: string | null;
+    wrongCca3: string | null;
+  };
   advancedMode: boolean;
+  hasSidePanel: boolean;
   onSelectCountry: (country: CountryData) => void;
+  onToggleCompareCountry: (country: CountryData) => void;
+  onChallengePickCountry: (country: CountryData) => void;
   onEnterDetailMode: (country: CountryData) => void;
   focusRequest: number;
   resetRequest: number;
@@ -39,9 +49,15 @@ const ANT_MERIDIAN_ZOOM_OVERRIDES: Record<string, number> = {
 };
 
 export const WorldMap: React.FC<WorldMapProps> = ({
+  activeSection,
   selectedCountry,
+  comparedCountries,
+  challengeHighlights,
   advancedMode,
+  hasSidePanel,
   onSelectCountry,
+  onToggleCompareCountry,
+  onChallengePickCountry,
   onEnterDetailMode,
   focusRequest,
   resetRequest,
@@ -84,7 +100,6 @@ export const WorldMap: React.FC<WorldMapProps> = ({
     return { features: list, featureByCca3: byCca3 };
   }, []);
 
-  // Track viewport container dimensions
   useEffect(() => {
     const el = containerRef.current;
     if (!el) return;
@@ -102,29 +117,35 @@ export const WorldMap: React.FC<WorldMapProps> = ({
     return () => observer.disconnect();
   }, []);
 
-  // Natural Earth projection fitted to viewport
+  // Natural Earth projection fitted cleanly inside open canvas
   const { projection, pathGenerator, spherePath, graticulePath } = useMemo(() => {
-    const padX = Math.max(24, size.width * 0.025);
-    const padY = Math.max(24, size.height * 0.04);
+    const padLeft = size.width >= 920 ? 96 : 24;
+    let padRight = 28;
+    if (size.width >= 920 && hasSidePanel) {
+      if (activeSection === 'compare') {
+        padRight = comparedCountries.length > 2 ? 660 : 500;
+      } else {
+        padRight = 420;
+      }
+    }
+    const padY = Math.max(28, size.height * 0.045);
+
     const proj = d3.geoNaturalEarth1().fitExtent(
       [
-        [padX, padY],
-        [size.width - padX, size.height - padY],
+        [padLeft, padY],
+        [Math.max(padLeft + 300, size.width - padRight), Math.max(padY + 200, size.height - padY)],
       ],
       { type: 'Sphere' }
     );
     const gen = d3.geoPath(proj);
-    const sphere = gen({ type: 'Sphere' }) ?? '';
-    const grat = gen(d3.geoGraticule10()) ?? '';
     return {
       projection: proj,
       pathGenerator: gen,
-      spherePath: sphere,
-      graticulePath: grat,
+      spherePath: gen({ type: 'Sphere' }) ?? '',
+      graticulePath: gen(d3.geoGraticule10()) ?? '',
     };
-  }, [size.width, size.height]);
+  }, [size.width, size.height, hasSidePanel, activeSection, comparedCountries.length]);
 
-  // Precompute SVG paths for the current viewport size
   const renderedPaths = useMemo(() => {
     return features.map((f, index) => {
       const country = resolveFeatureCountry(f.id, f.properties?.name);
@@ -138,7 +159,6 @@ export const WorldMap: React.FC<WorldMapProps> = ({
     });
   }, [features, pathGenerator]);
 
-  // Initialize D3 zoom behavior
   useEffect(() => {
     const svgEl = svgRef.current;
     const layerEl = zoomLayerRef.current;
@@ -160,7 +180,6 @@ export const WorldMap: React.FC<WorldMapProps> = ({
     zoomBehaviorRef.current = zoom;
     const selection = d3.select(svgEl);
     selection.call(zoom);
-    // Disable double-click zoom jump so clicking remains snappy
     selection.on('dblclick.zoom', null);
 
     return () => {
@@ -168,19 +187,20 @@ export const WorldMap: React.FC<WorldMapProps> = ({
     };
   }, [size.width, size.height]);
 
-  // Smooth fly-to selected country
-  useEffect(() => {
+  // Helper to smoothly zoom to a specific country
+  const flyToCountry = (target: CountryData) => {
     const svgEl = svgRef.current;
     const zoom = zoomBehaviorRef.current;
-    if (!svgEl || !zoom || !selectedCountry) return;
+    if (!svgEl || !zoom) return;
 
-    const selection = d3.select(svgEl);
-    const drawerOffset = size.width >= 920 ? -195 : 0;
-    const availableWidth = size.width >= 920 ? size.width - 420 : size.width;
-    const targetCenterX = size.width / 2 + drawerOffset;
-    const targetCenterY = size.width >= 920 ? size.height / 2 : size.height * 0.38;
+    const isDesktop = size.width >= 920;
+    const leftReserve = isDesktop ? 84 : 0;
+    const rightReserve = isDesktop && hasSidePanel ? 420 : 0;
+    const availableWidth = Math.max(240, size.width - leftReserve - rightReserve);
+    const targetCenterX = leftReserve + availableWidth / 2;
+    const targetCenterY = isDesktop ? size.height / 2 : size.height * 0.36;
 
-    const feat = featureByCca3.get(selectedCountry.cca3);
+    const feat = featureByCca3.get(target.cca3);
     let cx: number | null = null;
     let cy: number | null = null;
     let scale = 3.5;
@@ -190,44 +210,68 @@ export const WorldMap: React.FC<WorldMapProps> = ({
       const dx = x1 - x0;
       const dy = y1 - y0;
 
-      // Antimeridian-crossing or multi-hemisphere territories span very wide bounds
-      if (dx > size.width * 0.55 && selectedCountry.latlng) {
-        const pt = projection([selectedCountry.latlng[1], selectedCountry.latlng[0]]);
+      if (dx > size.width * 0.55 && target.latlng) {
+        const pt = projection([target.latlng[1], target.latlng[0]]);
         if (pt) {
           cx = pt[0];
           cy = pt[1];
-          scale = ANT_MERIDIAN_ZOOM_OVERRIDES[selectedCountry.cca3] ?? 2.8;
+          scale = ANT_MERIDIAN_ZOOM_OVERRIDES[target.cca3] ?? 2.8;
         }
       } else if (Number.isFinite(dx) && Number.isFinite(dy) && dx > 0 && dy > 0) {
         cx = (x0 + x1) / 2;
         cy = (y0 + y1) / 2;
-        const maxScale = selectedCountry.area < 5000 ? 11 : 8;
+        const maxScale = target.area < 5000 ? 11 : 8;
         scale = Math.max(
           1.8,
-          Math.min(maxScale, 0.55 / Math.max(dx / availableWidth, dy / size.height))
+          Math.min(maxScale, 0.52 / Math.max(dx / availableWidth, dy / size.height))
         );
       }
     }
 
     if (cx === null || cy === null) {
-      const pt = projection([selectedCountry.latlng[1], selectedCountry.latlng[0]]);
+      const pt = projection([target.latlng[1], target.latlng[0]]);
       if (!pt) return;
       cx = pt[0];
       cy = pt[1];
-      scale = selectedCountry.area < 5000 ? 9 : 4.2;
+      scale = target.area < 5000 ? 9 : 4.2;
     }
 
     const tx = targetCenterX - scale * cx;
     const ty = targetCenterY - scale * cy;
 
-    selection
+    d3.select(svgEl)
       .transition()
       .duration(720)
       .ease(d3.easeCubicOut)
       .call(zoom.transform, d3.zoomIdentity.translate(tx, ty).scale(scale));
-  }, [selectedCountry, focusRequest, featureByCca3, pathGenerator, projection, size.width, size.height]);
+  };
 
-  // Reset world view when requested
+  // Focus selected country in Atlas or Insights mode
+  useEffect(() => {
+    if (
+      (activeSection === 'atlas' || activeSection === 'insights') &&
+      selectedCountry
+    ) {
+      flyToCountry(selectedCountry);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedCountry, focusRequest, activeSection]);
+
+  // Focus answered country in Challenge mode
+  useEffect(() => {
+    if (activeSection === 'challenges' && challengeHighlights.correctCca3) {
+      const target = comparedCountries.find(() => false);
+      void target;
+      const feat = featureByCca3.get(challengeHighlights.correctCca3);
+      if (feat) {
+        const resolved = resolveFeatureCountry(feat.id, feat.properties?.name);
+        if (resolved) flyToCountry(resolved);
+      }
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [challengeHighlights.correctCca3, activeSection]);
+
+  // Reset to full world view
   useEffect(() => {
     if (resetRequest === 0) return;
     const svgEl = svgRef.current;
@@ -241,7 +285,7 @@ export const WorldMap: React.FC<WorldMapProps> = ({
       .call(zoom.transform, d3.zoomIdentity);
   }, [resetRequest]);
 
-  // Zoom +/- button controls
+  // Zoom +/- controls
   useEffect(() => {
     if (!zoomCommand) return;
     const svgEl = svgRef.current;
@@ -257,15 +301,61 @@ export const WorldMap: React.FC<WorldMapProps> = ({
   }, [zoomCommand]);
 
   const neighborSet = useMemo(() => {
+    if (activeSection !== 'atlas') return new Set<string>();
     return new Set(selectedCountry?.borders ?? []);
-  }, [selectedCountry]);
+  }, [activeSection, selectedCountry]);
+
+  const compareIndexMap = useMemo(() => {
+    const map = new Map<string, number>();
+    comparedCountries.forEach((c, idx) => map.set(c.cca3, idx));
+    return map;
+  }, [comparedCountries]);
+
+  // Geodesic arcs from primary compared country (#1) to others
+  const compareArcs = useMemo(() => {
+    if (activeSection !== 'compare' || comparedCountries.length < 2) return [];
+    const base = comparedCountries[0];
+    return comparedCountries.slice(1).map((target, i) => {
+      const line: GeoJSON.LineString = {
+        type: 'LineString',
+        coordinates: [
+          [base.latlng[1], base.latlng[0]],
+          [target.latlng[1], target.latlng[0]],
+        ],
+      };
+      return {
+        key: `${base.cca3}-${target.cca3}`,
+        d: pathGenerator(line) ?? '',
+        color: getCompareColor(i + 1).fill,
+      };
+    });
+  }, [activeSection, comparedCountries, pathGenerator]);
+
+  const comparePins = useMemo(() => {
+    if (activeSection !== 'compare') return [];
+    return comparedCountries
+      .map((c, idx) => {
+        const pt = projection([c.latlng[1], c.latlng[0]]);
+        if (!pt || !Number.isFinite(pt[0]) || !Number.isFinite(pt[1])) return null;
+        return {
+          cca3: c.cca3,
+          x: pt[0],
+          y: pt[1],
+          color: getCompareColor(idx).fill,
+          stroke: getCompareColor(idx).stroke,
+        };
+      })
+      .filter((p): p is NonNullable<typeof p> => p !== null);
+  }, [activeSection, comparedCountries, projection]);
 
   const markerPos = useMemo(() => {
-    if (!selectedCountry) return null;
+    if (activeSection !== 'atlas' || !selectedCountry) return null;
     const pt = projection([selectedCountry.latlng[1], selectedCountry.latlng[0]]);
     if (!pt || !Number.isFinite(pt[0]) || !Number.isFinite(pt[1])) return null;
     return { x: pt[0], y: pt[1] };
-  }, [selectedCountry, projection]);
+  }, [activeSection, selectedCountry, projection]);
+
+  const showHoverTooltip = activeSection !== 'challenges';
 
   return (
     <div
@@ -296,8 +386,34 @@ export const WorldMap: React.FC<WorldMapProps> = ({
           <g className="countries-layer">
             {renderedPaths.map((item) => {
               const cca3 = item.country?.cca3;
-              const isSelected = Boolean(cca3 && selectedCountry?.cca3 === cca3);
-              const isNeighbor = Boolean(cca3 && !isSelected && neighborSet.has(cca3));
+
+              let isSelected = false;
+              let isNeighbor = false;
+              let customStyle: React.CSSProperties | undefined;
+              let extraClass = '';
+
+              if (activeSection === 'compare') {
+                const cmpIdx = cca3 ? compareIndexMap.get(cca3) : undefined;
+                if (cmpIdx !== undefined) {
+                  const col = getCompareColor(cmpIdx);
+                  isSelected = true;
+                  customStyle = {
+                    fill: col.fill,
+                    stroke: col.stroke,
+                  };
+                }
+              } else if (activeSection === 'challenges') {
+                if (cca3 && challengeHighlights.correctCca3 === cca3) {
+                  extraClass = 'is-challenge-correct';
+                  isSelected = true;
+                } else if (cca3 && challengeHighlights.wrongCca3 === cca3) {
+                  extraClass = 'is-challenge-wrong';
+                }
+              } else if (activeSection === 'atlas' || activeSection === 'insights') {
+                isSelected = Boolean(cca3 && selectedCountry?.cca3 === cca3);
+                isNeighbor = Boolean(cca3 && !isSelected && neighborSet.has(cca3));
+              }
+
               const isHovered = Boolean(cca3 && !isSelected && hoveredCca3 === cca3);
 
               const classes = [
@@ -306,6 +422,7 @@ export const WorldMap: React.FC<WorldMapProps> = ({
                 isSelected ? 'is-selected' : '',
                 isNeighbor ? 'is-neighbor' : '',
                 isHovered ? 'is-hovered' : '',
+                extraClass,
               ]
                 .filter(Boolean)
                 .join(' ');
@@ -315,18 +432,21 @@ export const WorldMap: React.FC<WorldMapProps> = ({
                   key={item.key}
                   d={item.d}
                   className={classes}
+                  style={customStyle}
                   filter={isSelected ? 'url(#selected-glow)' : undefined}
                   onMouseEnter={(e) => {
                     if (!item.country) return;
                     setHoveredCca3(item.country.cca3);
-                    setTooltip({
-                      country: item.country,
-                      x: e.clientX,
-                      y: e.clientY,
-                    });
+                    if (showHoverTooltip) {
+                      setTooltip({
+                        country: item.country,
+                        x: e.clientX,
+                        y: e.clientY,
+                      });
+                    }
                   }}
                   onMouseMove={(e) => {
-                    if (!item.country) return;
+                    if (!item.country || !showHoverTooltip) return;
                     setTooltip({
                       country: item.country,
                       x: e.clientX,
@@ -341,10 +461,21 @@ export const WorldMap: React.FC<WorldMapProps> = ({
                     const clicked = item.country;
                     if (!clicked) return;
 
+                    if (activeSection === 'compare') {
+                      onToggleCompareCountry(clicked);
+                      return;
+                    }
+
+                    if (activeSection === 'challenges') {
+                      onChallengePickCountry(clicked);
+                      return;
+                    }
+
                     const now = performance.now();
                     const prev = lastTapRef.current;
                     const isAlreadyFocused = selectedCountry?.cca3 === clicked.cca3;
                     const isDoubleTapOnFocused =
+                      activeSection === 'atlas' &&
                       advancedMode &&
                       isAlreadyFocused &&
                       prev !== null &&
@@ -358,8 +489,6 @@ export const WorldMap: React.FC<WorldMapProps> = ({
                       return;
                     }
 
-                    // Ignore second click of a rapid double-click started on an unfocused country
-                    // so the mid-flight zoom animation never shifts selection onto a neighbor
                     if (
                       prev !== null &&
                       !prev.wasFocused &&
@@ -383,6 +512,28 @@ export const WorldMap: React.FC<WorldMapProps> = ({
             })}
           </g>
 
+          {activeSection === 'compare' && (
+            <g className="compare-arcs-layer" pointerEvents="none">
+              {compareArcs.map((arc) => (
+                <path
+                  key={arc.key}
+                  d={arc.d}
+                  className="compare-arc"
+                  style={{ stroke: arc.color }}
+                />
+              ))}
+              {comparePins.map((pin) => (
+                <g
+                  key={pin.cca3}
+                  transform={`translate(${pin.x}, ${pin.y}) scale(${1 / Math.sqrt(zoomScale)})`}
+                >
+                  <circle r="4.8" fill="#ffffff" stroke={pin.stroke} strokeWidth="2.2" />
+                  <circle r="2.1" fill={pin.color} />
+                </g>
+              ))}
+            </g>
+          )}
+
           {markerPos && selectedCountry && (
             <g
               className="selected-pin"
@@ -396,7 +547,7 @@ export const WorldMap: React.FC<WorldMapProps> = ({
         </g>
       </svg>
 
-      {tooltip && (
+      {tooltip && showHoverTooltip && (
         <div
           className="map-tooltip"
           style={{

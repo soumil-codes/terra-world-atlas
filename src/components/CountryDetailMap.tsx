@@ -99,7 +99,7 @@ export const CountryDetailMap: React.FC<CountryDetailMapProps> = ({
   // Tailored projection for the country
   const { pathGenerator, renderedRegions, groupToneMap } = useMemo(() => {
     const isDesktop = size.width >= 920;
-    const leftPad = isDesktop ? 44 : 24;
+    const leftPad = isDesktop ? 98 : 24;
     const rightPad = isDesktop ? 440 : 24;
     const topPad = 92;
     const bottomPad = isDesktop ? 44 : Math.max(24, size.height * 0.48);

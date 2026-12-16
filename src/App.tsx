@@ -8,13 +8,19 @@ import {
   RotateCcw,
   Sun,
 } from 'lucide-react';
+import { AboutPanel } from './components/AboutPanel';
+import { ChallengePanel } from './components/ChallengePanel';
+import { ComparePanel } from './components/ComparePanel';
 import { CountryDetailMap } from './components/CountryDetailMap';
 import { CountryPanel } from './components/CountryPanel';
+import { InsightsPanel } from './components/InsightsPanel';
 import { RegionPanel } from './components/RegionPanel';
 import { SearchBar } from './components/SearchBar';
+import { SideNav } from './components/SideNav';
 import { WorldMap } from './components/WorldMap';
 import type {
   Admin1RegionProperties,
+  AppSection,
   CountryData,
   ThemeMode,
 } from './types/country';
@@ -40,6 +46,27 @@ function getInitialDetailFlag(initialCountry: CountryData | null): boolean {
   return params.get('view') === 'detail';
 }
 
+function getInitialSection(): AppSection {
+  const params = new URLSearchParams(window.location.search);
+  const sec = params.get('mode');
+  if (
+    sec === 'compare' ||
+    sec === 'challenges' ||
+    sec === 'insights' ||
+    sec === 'about'
+  ) {
+    return sec;
+  }
+  return 'atlas';
+}
+
+function getDefaultCompareList(): CountryData[] {
+  const defaults = ['JPN', 'FRA']
+    .map((code) => COUNTRIES_BY_CCA3.get(code))
+    .filter((c): c is CountryData => Boolean(c));
+  return defaults;
+}
+
 function getInitialTheme(): ThemeMode {
   const saved = window.localStorage.getItem('terra-theme');
   if (saved === 'light' || saved === 'dark') return saved;
@@ -53,6 +80,8 @@ function getInitialAdvancedMode(): boolean {
 }
 
 export const App: React.FC = () => {
+  const [activeSection, setActiveSection] =
+    useState<AppSection>(getInitialSection);
   const [selectedCountry, setSelectedCountry] = useState<CountryData | null>(
     getInitialCountry
   );
@@ -63,6 +92,19 @@ export const App: React.FC = () => {
     getInitialAdvancedMode
   );
   const [theme, setTheme] = useState<ThemeMode>(getInitialTheme);
+
+  const [comparedCountries, setComparedCountries] = useState<CountryData[]>(
+    getDefaultCompareList
+  );
+
+  const [challengePick, setChallengePick] = useState<{
+    country: CountryData | null;
+    seq: number;
+  }>({ country: null, seq: 0 });
+  const [challengeHighlights, setChallengeHighlights] = useState<{
+    correctCca3: string | null;
+    wrongCca3: string | null;
+  }>({ correctCca3: null, wrongCca3: null });
 
   const [focusRequest, setFocusRequest] = useState(0);
   const [resetRequest, setResetRequest] = useState(0);
@@ -90,23 +132,30 @@ export const App: React.FC = () => {
 
   useEffect(() => {
     const url = new URL(window.location.href);
-    if (selectedCountry) {
-      url.searchParams.set('c', selectedCountry.cca3);
-      if (viewMode === 'detail') {
-        url.searchParams.set('view', 'detail');
-      } else {
-        url.searchParams.delete('view');
-      }
-    } else {
+    if (activeSection !== 'atlas') {
+      url.searchParams.set('mode', activeSection);
       url.searchParams.delete('c');
       url.searchParams.delete('view');
+    } else {
+      url.searchParams.delete('mode');
+      if (selectedCountry) {
+        url.searchParams.set('c', selectedCountry.cca3);
+        if (viewMode === 'detail') {
+          url.searchParams.set('view', 'detail');
+        } else {
+          url.searchParams.delete('view');
+        }
+      } else {
+        url.searchParams.delete('c');
+        url.searchParams.delete('view');
+      }
     }
     window.history.replaceState({}, '', url.toString());
-  }, [selectedCountry, viewMode]);
+  }, [activeSection, selectedCountry, viewMode]);
 
   // Load Admin-1 TopoJSON when entering detail mode for a country
   useEffect(() => {
-    if (viewMode !== 'detail' || !selectedCountry) {
+    if (activeSection !== 'atlas' || viewMode !== 'detail' || !selectedCountry) {
       return;
     }
 
@@ -131,9 +180,30 @@ export const App: React.FC = () => {
       });
 
     return () => controller.abort();
-  }, [viewMode, selectedCountry]);
+  }, [activeSection, viewMode, selectedCountry]);
+
+  const handleSelectSection = useCallback(
+    (section: AppSection) => {
+      setActiveSection(section);
+      if (section === 'compare' || section === 'challenges') {
+        setViewMode('world');
+        setResetRequest((n) => n + 1);
+      }
+      if (section === 'compare' && selectedCountry) {
+        setComparedCountries((prev) => {
+          if (prev.some((c) => c.cca3 === selectedCountry.cca3)) return prev;
+          const partner = prev[0] ?? COUNTRIES_BY_CCA3.get('FRA') ?? prev[1];
+          return partner && partner.cca3 !== selectedCountry.cca3
+            ? [selectedCountry, partner]
+            : [selectedCountry];
+        });
+      }
+    },
+    [selectedCountry]
+  );
 
   const handleSelectCountry = useCallback((country: CountryData) => {
+    setActiveSection('atlas');
     setSelectedCountry(country);
     setViewMode('world');
     setFocusRequest((n) => n + 1);
@@ -148,6 +218,7 @@ export const App: React.FC = () => {
 
   const handleEnterDetailMode = useCallback((country: CountryData) => {
     if (!hasAdmin1Map(country.cca3)) return;
+    setActiveSection('atlas');
     setSelectedCountry(country);
     setSelectedRegion(null);
     setViewMode('detail');
@@ -169,9 +240,35 @@ export const App: React.FC = () => {
     }
   }, [selectedCountry, handleSelectCountry]);
 
-  // Esc key navigates back cleanly inside detail mode
+  const handleAddCompareCountry = useCallback((country: CountryData) => {
+    setComparedCountries((prev) => {
+      if (prev.some((c) => c.cca3 === country.cca3)) return prev;
+      if (prev.length >= 5) return prev;
+      return [...prev, country];
+    });
+  }, []);
+
+  const handleToggleCompareCountry = useCallback((country: CountryData) => {
+    setComparedCountries((prev) => {
+      if (prev.some((c) => c.cca3 === country.cca3)) {
+        return prev.length > 1
+          ? prev.filter((c) => c.cca3 !== country.cca3)
+          : prev;
+      }
+      if (prev.length >= 5) return prev;
+      return [...prev, country];
+    });
+  }, []);
+
+  const handleRemoveCompareCountry = useCallback((cca3: string) => {
+    setComparedCountries((prev) =>
+      prev.length > 1 ? prev.filter((c) => c.cca3 !== cca3) : prev
+    );
+  }, []);
+
+  // Esc key handler for detail mode
   useEffect(() => {
-    if (viewMode !== 'detail') return;
+    if (activeSection !== 'atlas' || viewMode !== 'detail') return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         if (selectedRegion) {
@@ -183,13 +280,23 @@ export const App: React.FC = () => {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [viewMode, selectedRegion, handleExitDetailMode]);
+  }, [activeSection, viewMode, selectedRegion, handleExitDetailMode]);
 
-  const isDetailActive = viewMode === 'detail' && selectedCountry !== null;
+  const isDetailActive =
+    activeSection === 'atlas' && viewMode === 'detail' && selectedCountry !== null;
   const regionPropsList = detailFeatures.map((f) => f.properties);
+
+  const hasRightPanel =
+    activeSection !== 'atlas' || selectedCountry !== null || isDetailActive;
 
   return (
     <main className="atlas-app">
+      <SideNav
+        activeSection={activeSection}
+        onSelectSection={handleSelectSection}
+        compareCount={comparedCountries.length}
+      />
+
       {isDetailActive ? (
         <CountryDetailMap
           country={selectedCountry}
@@ -202,9 +309,17 @@ export const App: React.FC = () => {
         />
       ) : (
         <WorldMap
+          activeSection={activeSection}
           selectedCountry={selectedCountry}
+          comparedCountries={comparedCountries}
+          challengeHighlights={challengeHighlights}
           advancedMode={advancedMode}
+          hasSidePanel={hasRightPanel}
           onSelectCountry={handleSelectCountry}
+          onToggleCompareCountry={handleToggleCompareCountry}
+          onChallengePickCountry={(c) =>
+            setChallengePick((prev) => ({ country: c, seq: prev.seq + 1 }))
+          }
           onEnterDetailMode={handleEnterDetailMode}
           focusRequest={focusRequest}
           resetRequest={resetRequest}
@@ -232,16 +347,16 @@ export const App: React.FC = () => {
             <span className="crumb-badge">Internal Map</span>
           </div>
         </div>
-      ) : (
+      ) : activeSection === 'atlas' ? (
         <SearchBar
           selectedCountry={selectedCountry}
           onSelectCountry={handleSelectCountry}
           onClearSelection={handleClearSelection}
           onRandomCountry={handleRandomCountry}
         />
-      )}
+      ) : null}
 
-      {isDetailActive ? (
+      {activeSection === 'atlas' && isDetailActive && (
         <RegionPanel
           country={selectedCountry}
           regions={regionPropsList}
@@ -258,21 +373,48 @@ export const App: React.FC = () => {
           onRecenterRegion={() => setDetailFocusRequest((n) => n + 1)}
           onExitDetail={handleExitDetailMode}
         />
-      ) : (
-        selectedCountry && (
-          <CountryPanel
-            key={selectedCountry.cca3}
-            country={selectedCountry}
-            advancedMode={advancedMode}
-            onClose={handleClearSelection}
-            onRecenter={() => setFocusRequest((n) => n + 1)}
-            onSelectCountry={handleSelectCountry}
-            onEnterDetailMode={() => handleEnterDetailMode(selectedCountry)}
-          />
-        )
       )}
 
-      {!isDetailActive && !selectedCountry && (
+      {activeSection === 'atlas' && !isDetailActive && selectedCountry && (
+        <CountryPanel
+          key={selectedCountry.cca3}
+          country={selectedCountry}
+          advancedMode={advancedMode}
+          onClose={handleClearSelection}
+          onRecenter={() => setFocusRequest((n) => n + 1)}
+          onSelectCountry={handleSelectCountry}
+          onEnterDetailMode={() => handleEnterDetailMode(selectedCountry)}
+        />
+      )}
+
+      {activeSection === 'compare' && (
+        <ComparePanel
+          comparedCountries={comparedCountries}
+          onAddCountry={handleAddCompareCountry}
+          onRemoveCountry={handleRemoveCompareCountry}
+          onResetDefault={() => setComparedCountries(getDefaultCompareList())}
+          onInspectCountry={handleSelectCountry}
+        />
+      )}
+
+      {activeSection === 'challenges' && (
+        <ChallengePanel
+          pickedMapCountry={challengePick.country}
+          pickSeq={challengePick.seq}
+          onHighlightState={(correctCca3, wrongCca3) =>
+            setChallengeHighlights({ correctCca3, wrongCca3 })
+          }
+          onInspectCountry={handleSelectCountry}
+        />
+      )}
+
+      {activeSection === 'insights' && (
+        <InsightsPanel onSelectCountry={handleSelectCountry} />
+      )}
+
+      {activeSection === 'about' && <AboutPanel />}
+
+      {activeSection === 'atlas' && !isDetailActive && !selectedCountry && (
         <div className="canvas-hint" aria-hidden="true">
           Click any country or press <kbd>/</kbd> to search
           {advancedMode ? ' · Double-tap focused country for regional map' : ''}

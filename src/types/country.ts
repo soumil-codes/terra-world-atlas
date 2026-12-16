@@ -33,6 +33,15 @@ export interface CountryData {
 
 export type ThemeMode = 'light' | 'dark';
 
+export type AppSection =
+  | 'atlas'
+  | 'compare'
+  | 'challenges'
+  | 'insights'
+  | 'about';
+
+export type ChallengeMode = 'pinpoint' | 'flag' | 'capital';
+
 export type RegionFilter =
   | 'All'
   | 'Africa'

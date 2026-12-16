@@ -1,7 +1,8 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Compass, Dices, Search, X } from 'lucide-react';
+import { Dices, Search, X } from 'lucide-react';
 import type { CountryData, RegionFilter } from '../types/country';
 import { searchCountries } from '../utils/countryUtils';
+import { TerraLogo } from './TerraLogo';
 
 interface SearchBarProps {
   selectedCountry: CountryData | null;
@@ -114,7 +115,7 @@ export const SearchBar: React.FC<SearchBarProps> = ({
     <div ref={wrapperRef} className="search-dock">
       <div className={`search-bar ${isOpen ? 'is-focused' : ''}`}>
         <div className="brand-mark" title="Terra World Atlas">
-          <Compass size={17} strokeWidth={2.1} />
+          <TerraLogo size={30} />
         </div>
 
         <div className="search-input-wrap">
