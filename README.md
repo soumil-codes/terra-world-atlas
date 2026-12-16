@@ -1,0 +1,61 @@
+# Terra — Interactive World Atlas
+
+A clean, responsive interactive world map and country explorer built with **React**, **TypeScript**, **D3**, and **TopoJSON**.
+
+**Live Demo:** [https://soumil-codes.github.io/terra-world-atlas/](https://soumil-codes.github.io/terra-world-atlas/)
+
+## Features
+
+- **Interactive Vector World Map**: Natural Earth projection (`d3.geoNaturalEarth1`) powered by `world-atlas` (`countries-50m.json`), with smooth pan, zoom, hover tooltips, animated focus framing, and pulsing location markers.
+- **Instant Country Search**: Autocomplete across country names, native/official names, capitals, ISO codes (`cca2`/`cca3`), and common aliases (`USA`, `UK`, `UAE`, etc.), with keyboard navigation (`/`, `↑`, `↓`, `Enter`, `Esc`).
+- **Region Filtering & Discovery**: Filter search results by continent/region (`Africa`, `Americas`, `Asia`, `Europe`, `Oceania`) or jump to a random country with the **Discover** button.
+- **Rich Country Info Card**: Displays SVG flags (`flag-icons`), region/subregion, live local time with UTC offset, optional concise Wikipedia overview, capital, population (World Bank 2025 snapshot), area and population density, currency, languages, dialing code, TLD, coordinates, and clickable bordering country pills.
+- **Light & Dark Themes**: Toggle between warm editorial light mode and deep slate dark mode, persisted in `localStorage`.
+- **Shareable URL State**: Selected countries sync cleanly via query parameter (e.g. `?c=JPN`).
+
+## Tech Stack
+
+- **UI & Build**: React 19, TypeScript, Vite, Lucide Icons
+- **Mapping**: `d3`, `topojson-client`, `world-atlas`
+- **Country Data & Flags**: Curated `src/data/countries.json` (built from `world-countries`, `countries-and-timezones`, `country-json`, and World Bank population data) + `flag-icons`
+
+## Getting Started
+
+```bash
+# Install dependencies
+npm install
+
+# Start local development server
+npm run dev
+
+# Type-check and build for production
+npm run build
+
+# Preview production build locally
+npm run preview
+```
+
+## Project Structure
+
+```text
+├── .github/workflows/deploy.yml   # GitHub Pages CI/CD workflow
+├── public/favicon.svg             # App icon
+├── src/
+│   ├── components/
+│   │   ├── CountryPanel.tsx       # Country details drawer / mobile sheet
+│   │   ├── SearchBar.tsx          # Search input, region tabs, keyboard nav
+│   │   └── WorldMap.tsx           # D3 SVG map, zoom/pan, fly-to & highlights
+│   ├── data/countries.json        # Bundled dataset for 250 countries/territories
+│   ├── styles/atlas.css           # Light & dark themes and layout styles
+│   ├── types/country.ts           # TypeScript interfaces
+│   ├── utils/countryUtils.ts      # Search ranking, formatting & timezone helpers
+│   ├── App.tsx
+│   └── main.tsx
+├── index.html
+├── package.json
+└── vite.config.ts
+```
+
+## Deployment
+
+Pushes to `main` automatically build and deploy `dist/` to GitHub Pages via `.github/workflows/deploy.yml`.
