@@ -11,14 +11,12 @@ import {
   RotateCcw,
   XCircle,
 } from 'lucide-react';
+import { useAtlas } from '../context/AtlasContext';
 import type { ChallengeMode, CountryData, RegionFilter } from '../types/country';
 import { COUNTRIES, formatCompactNumber } from '../utils/countryUtils';
 import { getCompassDirection, getGreatCircleDistanceKm } from '../utils/geoMath';
 
 interface ChallengePanelProps {
-  pickedMapCountry: CountryData | null;
-  pickSeq: number;
-  onHighlightState: (correctCca3: string | null, wrongCca3: string | null) => void;
   onInspectCountry: (country: CountryData) => void;
 }
 
@@ -64,7 +62,6 @@ function buildRound(
   const pickFrom = candidates.length ? candidates : safePool;
   const target = pickFrom[Math.floor(Math.random() * pickFrom.length)];
 
-  // Choose 3 distractors preferring same region for fair challenge
   const sameRegion = safePool.filter(
     (c) => c.cca3 !== target.cca3 && c.region === target.region
   );
@@ -83,30 +80,33 @@ function buildRound(
 }
 
 export const ChallengePanel: React.FC<ChallengePanelProps> = ({
-  pickedMapCountry,
-  pickSeq,
-  onHighlightState,
   onInspectCountry,
 }) => {
-  const [mode, setMode] = useState<ChallengeMode>('pinpoint');
-  const [region, setRegion] = useState<RegionFilter>('All');
+  const {
+    challengeProgress,
+    setChallengeModeRegion,
+    recordChallengeResult,
+    resetChallengeSession,
+    challengePick,
+    setChallengeHighlights,
+  } = useAtlas();
+
+  const { mode, region, score, answeredCount, streak, bestStreak } =
+    challengeProgress;
+
   const [round, setRound] = useState<QuestionRound>(() =>
-    buildRound('pinpoint', 'All')
+    buildRound(mode, region)
   );
-
-  const [score, setScore] = useState(0);
-  const [answeredCount, setAnsweredCount] = useState(0);
-  const [streak, setStreak] = useState(0);
-  const [bestStreak, setBestStreak] = useState(() => {
-    const saved = Number(window.localStorage.getItem('terra-best-streak') || '0');
-    return Number.isFinite(saved) ? saved : 0;
-  });
-
   const [selectedOption, setSelectedOption] = useState<string | null>(null);
   const [attemptsLeft, setAttemptsLeft] = useState(3);
   const [pinpointHint, setPinpointHint] = useState<string | null>(null);
   const [showClue, setShowClue] = useState(false);
   const [roundOutcome, setRoundOutcome] = useState<'won' | 'lost' | null>(null);
+
+  // Clear map highlights when leaving Challenges route
+  useEffect(() => {
+    return () => setChallengeHighlights(null, null);
+  }, [setChallengeHighlights]);
 
   const advanceRound = useCallback(
     (nextMode: ChallengeMode = mode, nextRegion: RegionFilter = region) => {
@@ -117,80 +117,60 @@ export const ChallengePanel: React.FC<ChallengePanelProps> = ({
       setPinpointHint(null);
       setShowClue(false);
       setRoundOutcome(null);
-      onHighlightState(null, null);
+      setChallengeHighlights(null, null);
     },
-    [mode, region, round.target.cca3, onHighlightState]
-  );
-
-  const updateStreak = useCallback(
-    (won: boolean) => {
-      setAnsweredCount((n) => n + 1);
-      if (won) {
-        setScore((s) => s + 1);
-        setStreak((st) => {
-          const next = st + 1;
-          if (next > bestStreak) {
-            setBestStreak(next);
-            window.localStorage.setItem('terra-best-streak', String(next));
-          }
-          return next;
-        });
-      } else {
-        setStreak(0);
-      }
-    },
-    [bestStreak]
+    [mode, region, round.target.cca3, setChallengeHighlights]
   );
 
   // Handle direct map clicks when in Map Finder mode
   useEffect(() => {
-    if (mode !== 'pinpoint' || !pickedMapCountry || pickSeq === 0 || roundOutcome) {
+    if (
+      mode !== 'pinpoint' ||
+      !challengePick.country ||
+      challengePick.seq === 0 ||
+      roundOutcome
+    ) {
       return;
     }
 
-    if (pickedMapCountry.cca3 === round.target.cca3) {
+    const picked = challengePick.country;
+    if (picked.cca3 === round.target.cca3) {
       setRoundOutcome('won');
       setPinpointHint(null);
-      onHighlightState(round.target.cca3, null);
-      updateStreak(true);
+      setChallengeHighlights(round.target.cca3, null);
+      recordChallengeResult(true);
     } else {
-      const dist = getGreatCircleDistanceKm(
-        pickedMapCountry.latlng,
-        round.target.latlng
-      );
-      const dir = getCompassDirection(
-        pickedMapCountry.latlng,
-        round.target.latlng
-      );
+      const dist = getGreatCircleDistanceKm(picked.latlng, round.target.latlng);
+      const dir = getCompassDirection(picked.latlng, round.target.latlng);
       const nextAttempts = attemptsLeft - 1;
       setAttemptsLeft(nextAttempts);
 
       if (nextAttempts <= 0) {
         setRoundOutcome('lost');
         setPinpointHint(
-          `You clicked ${pickedMapCountry.name}. Showing ${round.target.name} on the map.`
+          `You clicked ${picked.name}. Showing ${round.target.name} on the map.`
         );
-        onHighlightState(round.target.cca3, pickedMapCountry.cca3);
-        updateStreak(false);
+        setChallengeHighlights(round.target.cca3, picked.cca3);
+        recordChallengeResult(false);
       } else {
         setPinpointHint(
-          `That's ${pickedMapCountry.name} — try ~${dist.toLocaleString(
+          `That's ${picked.name} — try ~${dist.toLocaleString(
             'en-US'
           )} km ${dir} (${nextAttempts} ${nextAttempts === 1 ? 'try' : 'tries'} left)`
         );
-        onHighlightState(null, pickedMapCountry.cca3);
+        setChallengeHighlights(null, picked.cca3);
       }
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pickSeq]);
+  }, [challengePick.seq]);
 
   const handleSelectOption = (option: CountryData) => {
     if (roundOutcome) return;
     setSelectedOption(option.cca3);
     const won = option.cca3 === round.target.cca3;
     setRoundOutcome(won ? 'won' : 'lost');
-    onHighlightState(round.target.cca3, won ? null : option.cca3);
-    updateStreak(won);
+    setChallengeHighlights(round.target.cca3, won ? null : option.cca3);
+    recordChallengeResult(won);
   };
 
   const accuracy = useMemo(() => {
@@ -213,9 +193,7 @@ export const ChallengePanel: React.FC<ChallengePanelProps> = ({
           title="Reset session score"
           aria-label="Reset session score"
           onClick={() => {
-            setScore(0);
-            setAnsweredCount(0);
-            setStreak(0);
+            resetChallengeSession();
             advanceRound(mode, region);
           }}
         >
@@ -223,7 +201,6 @@ export const ChallengePanel: React.FC<ChallengePanelProps> = ({
         </button>
       </div>
 
-      {/* Mode Selector */}
       <div className="challenge-mode-tabs" role="tablist" aria-label="Challenge mode">
         {MODE_LABELS.map((m) => {
           const Icon = m.icon;
@@ -236,7 +213,7 @@ export const ChallengePanel: React.FC<ChallengePanelProps> = ({
               aria-selected={active}
               className={`challenge-mode-pill ${active ? 'is-active' : ''}`}
               onClick={() => {
-                setMode(m.id);
+                setChallengeModeRegion(m.id, region);
                 advanceRound(m.id, region);
               }}
             >
@@ -247,7 +224,6 @@ export const ChallengePanel: React.FC<ChallengePanelProps> = ({
         })}
       </div>
 
-      {/* Region Filter */}
       <div className="region-tabs challenge-region-tabs" role="tablist" aria-label="Challenge region">
         {REGIONS.map((r) => (
           <button
@@ -257,7 +233,7 @@ export const ChallengePanel: React.FC<ChallengePanelProps> = ({
             aria-selected={region === r}
             className={`region-pill ${region === r ? 'is-active' : ''}`}
             onClick={() => {
-              setRegion(r);
+              setChallengeModeRegion(mode, r);
               advanceRound(mode, r);
             }}
           >
@@ -266,7 +242,6 @@ export const ChallengePanel: React.FC<ChallengePanelProps> = ({
         ))}
       </div>
 
-      {/* Score Strip */}
       <div className="challenge-scoreboard">
         <div className="score-stat">
           <span className="score-num">
@@ -288,7 +263,6 @@ export const ChallengePanel: React.FC<ChallengePanelProps> = ({
         </div>
       </div>
 
-      {/* Prompt Card */}
       <div className="challenge-prompt-card">
         {mode === 'pinpoint' && (
           <>
@@ -352,7 +326,6 @@ export const ChallengePanel: React.FC<ChallengePanelProps> = ({
         )}
       </div>
 
-      {/* Options for Flag & Capital Modes */}
       {mode !== 'pinpoint' && (
         <div className="challenge-options">
           {round.options.map((opt) => {
@@ -380,7 +353,6 @@ export const ChallengePanel: React.FC<ChallengePanelProps> = ({
         </div>
       )}
 
-      {/* Round Result Footer */}
       {roundOutcome && (
         <div className={`challenge-result-banner ${roundOutcome === 'won' ? 'is-won' : 'is-lost'}`}>
           <div className="result-banner-top">

@@ -33,7 +33,9 @@ export async function fetchCountryAdmin1(
   const cached = admin1MapCache.get(cca3);
   if (cached) return cached;
 
-  const res = await fetch(`./maps/admin1/${cca3}.topo.json`, { signal });
+  const baseUrl = import.meta.env.BASE_URL || './';
+  const normalizedBase = baseUrl.endsWith('/') ? baseUrl : `${baseUrl}/`;
+  const res = await fetch(`${normalizedBase}maps/admin1/${cca3}.topo.json`, { signal });
   if (!res.ok) {
     throw new Error(`Could not load regional map for ${cca3}`);
   }

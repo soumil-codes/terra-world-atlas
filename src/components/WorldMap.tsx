@@ -1,16 +1,14 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import * as d3 from 'd3';
-import { feature } from 'topojson-client';
-import type { GeometryCollection, Topology } from 'topojson-specification';
-import worldAtlas from 'world-atlas/countries-50m.json';
 import type { AppSection, CountryData } from '../types/country';
-import { resolveFeatureCountry } from '../utils/countryUtils';
 import { getCompareColor } from '../utils/geoMath';
+import { getWorldGeoData } from '../utils/worldGeo';
 
 interface WorldMapProps {
   activeSection: AppSection;
   selectedCountry: CountryData | null;
   comparedCountries: CountryData[];
+  compareWidth: number;
   challengeHighlights: {
     correctCca3: string | null;
     wrongCca3: string | null;
@@ -24,13 +22,6 @@ interface WorldMapProps {
   focusRequest: number;
   resetRequest: number;
   zoomCommand: { type: 'in' | 'out'; seq: number } | null;
-}
-
-interface CountryFeature extends GeoJSON.Feature<GeoJSON.Geometry> {
-  id?: string | number;
-  properties: {
-    name?: string;
-  };
 }
 
 interface TooltipState {
@@ -52,6 +43,7 @@ export const WorldMap: React.FC<WorldMapProps> = ({
   activeSection,
   selectedCountry,
   comparedCountries,
+  compareWidth,
   challengeHighlights,
   advancedMode,
   hasSidePanel,
@@ -74,31 +66,11 @@ export const WorldMap: React.FC<WorldMapProps> = ({
   const [hoveredCca3, setHoveredCca3] = useState<string | null>(null);
   const [tooltip, setTooltip] = useState<TooltipState | null>(null);
 
-  // Parse TopoJSON geometries once
-  const { features, featureByCca3 } = useMemo(() => {
-    const topology = worldAtlas as unknown as Topology<{
-      countries: GeometryCollection<{ name?: string }>;
-    }>;
-    const fc = feature(topology, topology.objects.countries) as GeoJSON.FeatureCollection<
-      GeoJSON.Geometry,
-      { name?: string }
-    >;
-
-    const byCca3 = new Map<string, CountryFeature>();
-    const list = fc.features as CountryFeature[];
-
-    for (const f of list) {
-      const resolved = resolveFeatureCountry(f.id, f.properties?.name);
-      if (resolved) {
-        const existing = byCca3.get(resolved.cca3);
-        if (!existing || d3.geoArea(f) > d3.geoArea(existing)) {
-          byCca3.set(resolved.cca3, f);
-        }
-      }
-    }
-
-    return { features: list, featureByCca3: byCca3 };
-  }, []);
+  // Module-cached TopoJSON decode
+  const { features, featureByCca3, countryByFeatureIndex } = useMemo(
+    () => getWorldGeoData(),
+    []
+  );
 
   useEffect(() => {
     const el = containerRef.current;
@@ -117,23 +89,24 @@ export const WorldMap: React.FC<WorldMapProps> = ({
     return () => observer.disconnect();
   }, []);
 
-  // Natural Earth projection fitted cleanly inside open canvas
+  // Natural Earth projection fitted cleanly inside open canvas below top navbar
   const { projection, pathGenerator, spherePath, graticulePath } = useMemo(() => {
-    const padLeft = size.width >= 920 ? 96 : 24;
+    const padLeft = 28;
     let padRight = 28;
     if (size.width >= 920 && hasSidePanel) {
-      if (activeSection === 'compare') {
-        padRight = comparedCountries.length > 2 ? 660 : 500;
-      } else {
-        padRight = 420;
-      }
+      padRight =
+        activeSection === 'compare' ? Math.min(size.width * 0.62, compareWidth + 40) : 420;
     }
-    const padY = Math.max(28, size.height * 0.045);
+    const padTop = size.width >= 920 ? 86 : 112;
+    const padBottom = Math.max(28, size.height * 0.045);
 
     const proj = d3.geoNaturalEarth1().fitExtent(
       [
-        [padLeft, padY],
-        [Math.max(padLeft + 300, size.width - padRight), Math.max(padY + 200, size.height - padY)],
+        [padLeft, padTop],
+        [
+          Math.max(padLeft + 260, size.width - padRight),
+          Math.max(padTop + 180, size.height - padBottom),
+        ],
       ],
       { type: 'Sphere' }
     );
@@ -144,20 +117,19 @@ export const WorldMap: React.FC<WorldMapProps> = ({
       spherePath: gen({ type: 'Sphere' }) ?? '',
       graticulePath: gen(d3.geoGraticule10()) ?? '',
     };
-  }, [size.width, size.height, hasSidePanel, activeSection, comparedCountries.length]);
+  }, [size.width, size.height, hasSidePanel, activeSection, compareWidth]);
 
   const renderedPaths = useMemo(() => {
     return features.map((f, index) => {
-      const country = resolveFeatureCountry(f.id, f.properties?.name);
+      const country = countryByFeatureIndex[index];
       const d = pathGenerator(f) ?? '';
       return {
         key: `${country?.cca3 ?? f.id ?? 'x'}-${index}`,
         d,
         country,
-        rawName: f.properties?.name ?? '',
       };
     });
-  }, [features, pathGenerator]);
+  }, [features, countryByFeatureIndex, pathGenerator]);
 
   useEffect(() => {
     const svgEl = svgRef.current;
@@ -187,18 +159,16 @@ export const WorldMap: React.FC<WorldMapProps> = ({
     };
   }, [size.width, size.height]);
 
-  // Helper to smoothly zoom to a specific country
   const flyToCountry = (target: CountryData) => {
     const svgEl = svgRef.current;
     const zoom = zoomBehaviorRef.current;
     if (!svgEl || !zoom) return;
 
     const isDesktop = size.width >= 920;
-    const leftReserve = isDesktop ? 84 : 0;
     const rightReserve = isDesktop && hasSidePanel ? 420 : 0;
-    const availableWidth = Math.max(240, size.width - leftReserve - rightReserve);
-    const targetCenterX = leftReserve + availableWidth / 2;
-    const targetCenterY = isDesktop ? size.height / 2 : size.height * 0.36;
+    const availableWidth = Math.max(240, size.width - rightReserve);
+    const targetCenterX = availableWidth / 2;
+    const targetCenterY = isDesktop ? (size.height + 64) / 2 : size.height * 0.36;
 
     const feat = featureByCca3.get(target.cca3);
     let cx: number | null = null;
@@ -246,32 +216,24 @@ export const WorldMap: React.FC<WorldMapProps> = ({
       .call(zoom.transform, d3.zoomIdentity.translate(tx, ty).scale(scale));
   };
 
-  // Focus selected country in Atlas or Insights mode
   useEffect(() => {
-    if (
-      (activeSection === 'atlas' || activeSection === 'insights') &&
-      selectedCountry
-    ) {
+    if (activeSection === 'atlas' && selectedCountry) {
       flyToCountry(selectedCountry);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedCountry, focusRequest, activeSection]);
 
-  // Focus answered country in Challenge mode
   useEffect(() => {
     if (activeSection === 'challenges' && challengeHighlights.correctCca3) {
-      const target = comparedCountries.find(() => false);
-      void target;
-      const feat = featureByCca3.get(challengeHighlights.correctCca3);
-      if (feat) {
-        const resolved = resolveFeatureCountry(feat.id, feat.properties?.name);
-        if (resolved) flyToCountry(resolved);
-      }
+      const idx = countryByFeatureIndex.findIndex(
+        (c) => c?.cca3 === challengeHighlights.correctCca3
+      );
+      const target = idx >= 0 ? countryByFeatureIndex[idx] : undefined;
+      if (target) flyToCountry(target);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [challengeHighlights.correctCca3, activeSection]);
 
-  // Reset to full world view
   useEffect(() => {
     if (resetRequest === 0) return;
     const svgEl = svgRef.current;
@@ -285,7 +247,6 @@ export const WorldMap: React.FC<WorldMapProps> = ({
       .call(zoom.transform, d3.zoomIdentity);
   }, [resetRequest]);
 
-  // Zoom +/- controls
   useEffect(() => {
     if (!zoomCommand) return;
     const svgEl = svgRef.current;
@@ -311,7 +272,6 @@ export const WorldMap: React.FC<WorldMapProps> = ({
     return map;
   }, [comparedCountries]);
 
-  // Geodesic arcs from primary compared country (#1) to others
   const compareArcs = useMemo(() => {
     if (activeSection !== 'compare' || comparedCountries.length < 2) return [];
     const base = comparedCountries[0];
@@ -409,7 +369,7 @@ export const WorldMap: React.FC<WorldMapProps> = ({
                 } else if (cca3 && challengeHighlights.wrongCca3 === cca3) {
                   extraClass = 'is-challenge-wrong';
                 }
-              } else if (activeSection === 'atlas' || activeSection === 'insights') {
+              } else if (activeSection === 'atlas') {
                 isSelected = Boolean(cca3 && selectedCountry?.cca3 === cca3);
                 isNeighbor = Boolean(cca3 && !isSelected && neighborSet.has(cca3));
               }

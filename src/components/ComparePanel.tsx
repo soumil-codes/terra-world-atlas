@@ -1,5 +1,12 @@
-import React, { useMemo, useState } from 'react';
-import { Plus, Search, Sparkles, X } from 'lucide-react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Maximize2,
+  Minimize2,
+  Plus,
+  Search,
+  Sparkles,
+  X,
+} from 'lucide-react';
 import type { CountryData } from '../types/country';
 import {
   formatArea,
@@ -16,6 +23,8 @@ import {
 
 interface ComparePanelProps {
   comparedCountries: CountryData[];
+  width: number;
+  onWidthChange: (width: number) => void;
   onAddCountry: (country: CountryData) => void;
   onRemoveCountry: (cca3: string) => void;
   onResetDefault: () => void;
@@ -26,6 +35,8 @@ const MAX_COMPARE = 5;
 
 export const ComparePanel: React.FC<ComparePanelProps> = ({
   comparedCountries,
+  width,
+  onWidthChange,
   onAddCountry,
   onRemoveCountry,
   onResetDefault,
@@ -33,6 +44,35 @@ export const ComparePanel: React.FC<ComparePanelProps> = ({
 }) => {
   const [isAdding, setIsAdding] = useState(false);
   const [query, setQuery] = useState('');
+  const [isResizing, setIsResizing] = useState(false);
+  const dragStartRef = useRef<{ clientX: number; startWidth: number } | null>(
+    null
+  );
+
+  useEffect(() => {
+    if (!isResizing) return;
+
+    const onPointerMove = (e: PointerEvent) => {
+      const start = dragStartRef.current;
+      if (!start) return;
+      const delta = start.clientX - e.clientX;
+      const maxAllowed = Math.min(920, window.innerWidth - 120);
+      const next = Math.max(360, Math.min(maxAllowed, start.startWidth + delta));
+      onWidthChange(next);
+    };
+
+    const onPointerUp = () => {
+      setIsResizing(false);
+      dragStartRef.current = null;
+    };
+
+    window.addEventListener('pointermove', onPointerMove);
+    window.addEventListener('pointerup', onPointerUp);
+    return () => {
+      window.removeEventListener('pointermove', onPointerMove);
+      window.removeEventListener('pointerup', onPointerUp);
+    };
+  }, [isResizing, onWidthChange]);
 
   const candidates = useMemo(() => {
     const selectedSet = new Set(comparedCountries.map((c) => c.cca3));
@@ -42,10 +82,7 @@ export const ComparePanel: React.FC<ComparePanelProps> = ({
   }, [query, comparedCountries]);
 
   const maxPop = useMemo(() => {
-    return Math.max(
-      1,
-      ...comparedCountries.map((c) => c.population ?? 0)
-    );
+    return Math.max(1, ...comparedCountries.map((c) => c.population ?? 0));
   }, [comparedCountries]);
 
   const maxArea = useMemo(() => {
@@ -53,26 +90,55 @@ export const ComparePanel: React.FC<ComparePanelProps> = ({
   }, [comparedCountries]);
 
   const baseCountry = comparedCountries[0] ?? null;
+  const isStretched = width >= 660;
 
   return (
     <aside
-      className={`compare-panel ${comparedCountries.length > 2 ? 'is-wide' : ''}`}
+      className={`compare-panel ${isResizing ? 'is-resizing' : ''}`}
+      style={{ '--compare-width': `${width}px` } as React.CSSProperties}
       aria-label="Country comparison"
     >
+      <div
+        className="compare-resize-handle"
+        role="separator"
+        aria-orientation="vertical"
+        aria-label="Resize comparison panel"
+        title="Drag left or right to stretch comparison panel"
+        onPointerDown={(e) => {
+          e.preventDefault();
+          dragStartRef.current = { clientX: e.clientX, startWidth: width };
+          setIsResizing(true);
+        }}
+      >
+        <span className="resize-grip" aria-hidden="true" />
+      </div>
+
       <div className="compare-header">
         <div>
           <div className="panel-region-line">
             <span>Compare Mode</span>
             <span className="dot-sep">·</span>
-            <span>{comparedCountries.length} / {MAX_COMPARE} Countries</span>
+            <span>
+              {comparedCountries.length} / {MAX_COMPARE} Countries
+            </span>
           </div>
           <h1 className="compare-title">Side-by-Side Comparison</h1>
           <p className="panel-subtitle">
-            Click countries on the map or use + Add Country to compare 2–5 nations.
+            Click countries on the map, drag the left edge to stretch, or add up to 5.
           </p>
         </div>
 
         <div className="compare-header-actions">
+          <button
+            type="button"
+            className="panel-icon-btn"
+            title={isStretched ? 'Compact width' : 'Stretch wider'}
+            aria-label={isStretched ? 'Compact width' : 'Stretch wider'}
+            onClick={() => onWidthChange(isStretched ? 470 : 760)}
+          >
+            {isStretched ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
+          </button>
+
           {comparedCountries.length > 2 && (
             <button
               type="button"
@@ -155,7 +221,7 @@ export const ComparePanel: React.FC<ComparePanelProps> = ({
           <div
             className="compare-grid"
             style={{
-              gridTemplateColumns: `repeat(${comparedCountries.length}, minmax(185px, 1fr))`,
+              gridTemplateColumns: `repeat(${comparedCountries.length}, minmax(180px, 1fr))`,
             }}
           >
             {comparedCountries.map((country, idx) => {
