@@ -224,6 +224,36 @@ export const WorldMap: React.FC<WorldMapProps> = ({
   }, [selectedCountry, focusRequest, activeSection]);
 
   useEffect(() => {
+    if (activeSection === 'compare') {
+      const svgEl = svgRef.current;
+      const zoom = zoomBehaviorRef.current;
+      if (!svgEl || !zoom) return;
+      d3.select(svgEl)
+        .transition()
+        .duration(550)
+        .ease(d3.easeCubicOut)
+        .call(zoom.transform, d3.zoomIdentity);
+    }
+  }, [activeSection, comparedCountries.length, compareWidth]);
+
+  useEffect(() => {
+    if (
+      activeSection === 'challenges' &&
+      !challengeHighlights.correctCca3 &&
+      !challengeHighlights.wrongCca3
+    ) {
+      const svgEl = svgRef.current;
+      const zoom = zoomBehaviorRef.current;
+      if (!svgEl || !zoom) return;
+      d3.select(svgEl)
+        .transition()
+        .duration(550)
+        .ease(d3.easeCubicOut)
+        .call(zoom.transform, d3.zoomIdentity);
+    }
+  }, [activeSection, challengeHighlights.correctCca3, challengeHighlights.wrongCca3]);
+
+  useEffect(() => {
     if (activeSection === 'challenges' && challengeHighlights.correctCca3) {
       const idx = countryByFeatureIndex.findIndex(
         (c) => c?.cca3 === challengeHighlights.correctCca3
