@@ -1,6 +1,7 @@
 import React, { useEffect } from 'react';
 import {
   ArrowLeft,
+  Globe,
   Layers,
   Minus,
   Moon,
@@ -22,6 +23,8 @@ export const MapLayout: React.FC = () => {
     toggleTheme,
     advancedMode,
     toggleAdvancedMode,
+    isGlobe3D,
+    toggleGlobe3D,
     selectedCountry,
     viewMode,
     selectedRegion,
@@ -92,11 +95,13 @@ export const MapLayout: React.FC = () => {
       ) : (
         <WorldMap
           activeSection={activeSection}
+          theme={theme}
           selectedCountry={selectedCountry}
           comparedCountries={comparedCountries}
           compareWidth={compareWidth}
           challengeHighlights={challengeHighlights}
           advancedMode={advancedMode}
+          isGlobe3D={isGlobe3D}
           hasSidePanel={hasRightPanel}
           onSelectCountry={(country) => {
             selectCountry(country);
@@ -176,6 +181,26 @@ export const MapLayout: React.FC = () => {
           <RotateCcw size={15} />
         </button>
         <div className="control-divider" />
+        <button
+          type="button"
+          className={`control-btn control-btn-3d ${isGlobe3D ? 'is-toggled' : ''}`}
+          title={
+            isDetailActive
+              ? '3D Globe (return to World Map to switch between 3D and 2D)'
+              : isGlobe3D
+                ? '3D Globe: On (switch to 2D flat map)'
+                : '3D Globe: Off (switch to 3D globe)'
+          }
+          aria-label="Toggle 3D globe"
+          aria-pressed={isGlobe3D}
+          disabled={isDetailActive}
+          onClick={toggleGlobe3D}
+        >
+          <Globe size={15} />
+          <span className="control-3d-tag" aria-hidden="true">
+            3D
+          </span>
+        </button>
         <button
           type="button"
           className={`control-btn ${advancedMode ? 'is-toggled' : ''}`}

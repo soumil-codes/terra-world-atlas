@@ -1,4 +1,4 @@
-import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useLayoutEffect, useState } from 'react';
 import type {
   Admin1RegionProperties,
   ChallengeMode,
@@ -27,6 +27,8 @@ interface AtlasContextValue {
   toggleTheme: () => void;
   advancedMode: boolean;
   toggleAdvancedMode: () => void;
+  isGlobe3D: boolean;
+  toggleGlobe3D: () => void;
 
   selectedCountry: CountryData | null;
   viewMode: 'world' | 'detail';
@@ -164,6 +166,10 @@ export const AtlasProvider: React.FC<{ children: React.ReactNode }> = ({
     return window.localStorage.getItem('terra-advanced-mode') !== 'false';
   });
 
+  const [isGlobe3D, setIsGlobe3D] = useState<boolean>(() => {
+    return window.localStorage.getItem('terra-globe-3d') !== 'false';
+  });
+
   const [selectedCountry, setSelectedCountry] = useState<CountryData | null>(
     loadSavedCountry
   );
@@ -205,7 +211,7 @@ export const AtlasProvider: React.FC<{ children: React.ReactNode }> = ({
   const [selectedRegion, setSelectedRegion] =
     useState<Admin1RegionProperties | null>(null);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     document.documentElement.setAttribute('data-theme', theme);
     window.localStorage.setItem('terra-theme', theme);
   }, [theme]);
@@ -213,6 +219,10 @@ export const AtlasProvider: React.FC<{ children: React.ReactNode }> = ({
   useEffect(() => {
     window.localStorage.setItem('terra-advanced-mode', String(advancedMode));
   }, [advancedMode]);
+
+  useEffect(() => {
+    window.localStorage.setItem('terra-globe-3d', String(isGlobe3D));
+  }, [isGlobe3D]);
 
   useEffect(() => {
     if (selectedCountry) {
@@ -275,6 +285,10 @@ export const AtlasProvider: React.FC<{ children: React.ReactNode }> = ({
 
   const toggleTheme = useCallback(() => {
     setTheme((t) => (t === 'light' ? 'dark' : 'light'));
+  }, []);
+
+  const toggleGlobe3D = useCallback(() => {
+    setIsGlobe3D((prev) => !prev);
   }, []);
 
   const toggleAdvancedMode = useCallback(() => {
@@ -438,6 +452,8 @@ export const AtlasProvider: React.FC<{ children: React.ReactNode }> = ({
         toggleTheme,
         advancedMode,
         toggleAdvancedMode,
+        isGlobe3D,
+        toggleGlobe3D,
         selectedCountry,
         viewMode,
         selectedRegion,
